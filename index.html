@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>语义搜索引擎</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css" />
+    <style>
+        /* 一些微调样式 */
+        body { padding-top: 2rem; }
+        .result-item { margin-bottom: 1.5rem; border-left: 3px solid var(--pico-primary); padding-left: 1rem; }
+        .result-meta { font-size: 0.85rem; color: var(--pico-secondary-foreground); margin-bottom: 0.5rem; }
+        .loader { margin-top: 1rem; }
+        .error { color: var(--pico-del-color); }
+    </style>
+</head>
+<body>
+    <main class="container">
+        <article>
+            <header>
+                <h1>📝 文档语义搜索引擎</h1>
+                <p>输入你的问题，从知识库中查找最相关的文本片段。</p>
+            </header>
+            
+            <form id="search-form">
+                <div class="grid">
+                    <label for="query">
+                        查询问题
+                        <input type="text" id="query" name="query" placeholder="例如：FAISS 是如何实现快速搜索的？" required>
+                    </label>
+                    <label for="top_k">
+                        返回结果数 (K)
+                        <input type="number" id="top_k" name="top_k" value="5" min="1" max="20">
+                    </label>
+                </div>
+                <button type="submit" id="submit-button">搜索</button>
+            </form>
+        </article>
+        
+        <div id="status-container">
+            <div id="loader" aria-busy="true" hidden>正在检索中，请稍候…</div>
+            <p id="error-message" class="error" hidden></p>
+        </div>
+        <div id="results-container"></div>
+
+    </main>
+
+    <script>
+        // 获取页面上的DOM元素
+        const searchForm = document.getElementById('search-form');
+        const queryInput = document.getElementById('query');
+        const topKInput = document.getElementById('top_k');
+        const resultsContainer = document.getElementById('results-container');
+        const loader = document.getElementById('loader');
+        const errorMessage = document.getElementById('error-message');
+        const submitButton = document.getElementById('submit-button');
+
+        // 监听表单提交事件
+        searchForm.addEventListener('submit', async function(event) {
+            // 阻止表单的默认提交行为
+            event.preventDefault();
+
+            // 准备API请求
+            const query = queryInput.value;
+            const topK = parseInt(topKInput.value, 10);
+            
+            // API请求的URL (确保你的FastAPI后端在此地址运行)
+            const apiUrl = 'http://127.0.0.1:8000/search';
+
+            // 更新UI状态：显示加载动画，清空旧结果和错误信息
+            loader.hidden = false;
+            submitButton.setAttribute('aria-busy', 'true');
+            resultsContainer.innerHTML = '';
+            errorMessage.hidden = true;
+
+            try {
+                // 发送POST请求到FastAPI后端
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        query: query,
+                        top_k: topK,
+                    }),
+                });
+
+                // 检查响应是否成功
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.detail || `服务器错误: ${response.status}`);
+                }
+
+                // 解析返回的JSON数据
+                const results = await response.json();
+
+                // 显示结果
+                displayResults(results);
+
+            } catch (error) {
+                // 显示错误信息
+                errorMessage.textContent = `请求失败: ${error.message}`;
+                errorMessage.hidden = false;
+            } finally {
+                // 无论成功还是失败，都隐藏加载动画
+                loader.hidden = true;
+                submitButton.setAttribute('aria-busy', 'false');
+            }
+        });
+
+        // 将搜索结果动态渲染到页面上
+        function displayResults(results) {
+            if (results.length === 0) {
+                resultsContainer.innerHTML = '<p>没有找到相关的结果。</p>';
+                return;
+            }
+
+            // 为每个结果创建HTML元素
+            const resultElements = results.map(item => `
+                <article class="result-item">
+                    <p class="result-meta">
+                        <strong>相似度: ${item.score.toFixed(4)}</strong> | 
+                        来源: ${item.doc_id} | 
+                        页码: ${item.page} |
+                        块索引: ${item.index}
+                    </p>
+                    <p>${item.text.replace(/\n/g, '<br>')}</p>
+                </article>
+            `).join('');
+
+            resultsContainer.innerHTML = resultElements;
+        }
+    </script>
+</body>
+</html>
